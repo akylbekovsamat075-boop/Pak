@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Подсчёт скота</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:#000;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#fff}
+
+/* FULLSCREEN CAMERA */
+#video{position:fixed;top:0;left:0;width:100%;height:100%;object-fit:cover;z-index:1}
+#overlay{position:fixed;top:0;left:0;width:100%;height:100%;z-index:2;pointer-events:none}
+
+/* START SCREEN */
+#startScreen{position:fixed;inset:0;z-index:20;background:linear-gradient(160deg,#0a1a0a,#000);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:30px}
+.s-icon{font-size:70px;filter:drop-shadow(0 0 20px #22c55e)}
+.s-title{font-size:22px;font-weight:700;color:#fff;text-align:center}
+.s-sub{font-size:14px;color:#666;text-align:center;line-height:1.7;max-width:300px}
+.s-ai{font-size:12px;padding:4px 12px;border-radius:20px;font-weight:600}
+.ai-loading{background:rgba(251,191,36,.12);color:#fbbf24;border:1px solid rgba(251,191,36,.3)}
+.ai-ready{background:rgba(34,197,94,.12);color:#22c55e;border:1px solid rgba(34,197,94,.3)}
+.ai-error{background:rgba(239,68,68,.12);color:#f87171;border:1px solid rgba(239,68,68,.3)}
+.load-wrap{width:240px;height:4px;background:#1a1a1a;border-radius:4px;overflow:hidden}
+.load-bar{height:100%;background:#22c55e;width:0%;border-radius:4px;transition:width .3s}
+
+#btnStart{background:#22c55e;color:#000;border:none;padding:16px 0;border-radius:14px;font-size:18px;font-weight:800;cursor:pointer;width:100%;max-width:300px;letter-spacing:.3px}
+#btnStart:disabled{background:#1a3a1a;color:#444}
+#btnStart:active{opacity:.85}
+
+/* TOP HUD */
+#topHud{position:fixed;top:0;left:0;right:0;z-index:10;display:none;padding:10px 14px;background:linear-gradient(to bottom,rgba(0,0,0,.75),transparent)}
+.hud-row{display:flex;align-items:center;justify-content:space-between}
+.hud-live{display:flex;align-items:center;gap:5px;font-size:12px;font-weight:700;color:#ff4444}
+.hud-live::before{content:'';width:7px;height:7px;border-radius:50%;background:#ff4444;animation:blink 1s infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.15}}
+#hud-fps{font-size:11px;color:#22c55e;font-weight:700;font-family:monospace}
+#hud-ms{font-size:11px;color:#888;font-family:monospace}
+
+/* BIG COUNTER — центр вверху */
+#bigCount{position:fixed;top:52px;left:50%;transform:translateX(-50%);z-index:10;display:none;text-align:center}
+.bc-num{font-size:72px;font-weight:900;color:#22c55e;line-height:1;text-shadow:0 0 30px rgba(34,197,94,.6);font-variant-numeric:tabular-nums}
+.bc-lbl{font-size:13px;color:rgba(255,255,255,.5);margin-top:2px;font-weight:500}
+
+/* BOTTOM PANEL */
+#bottomPanel{position:fixed;bottom:0;left:0;right:0;z-index:10;display:none;background:linear-gradient(to top,rgba(0,0,0,.92) 70%,transparent)}
+.bp-inner{padding:14px 16px 24px}
+
+/* Animal chips */
+#animalChips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;min-height:28px}
+.chip{display:flex;align-items:center;gap:5px;background:rgba(34,197,94,.12);border:1px solid rgba(34,197,94,.35);border-radius:8px;padding:4px 10px;font-size:13px;font-weight:600}
+.chip-n{background:#22c55e;color:#000;border-radius:4px;padding:1px 6px;font-size:13px;font-weight:800}
+
+/* Mini stats row */
+.mini-row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+.mini{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:8px;text-align:center}
+.mini-n{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+.mini-n.blue{color:#60a5fa}
+.mini-n.yellow{color:#fbbf24}
+.mini-lbl{font-size:10px;color:#555;margin-top:2px}
+
+/* Buttons */
+.btn-row{display:flex;gap:8px}
+.btn{flex:1;padding:12px 6px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.07);color:#fff;font-size:14px;font-weight:600;cursor:pointer;text-align:center}
+.btn:active{opacity:.7}
+.btn-red{background:rgba(239,68,68,.15);border-color:rgba(239,68,68,.3);color:#f87171}
+
+/* HISTORY */
+#histPanel{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.96);display:none;flex-direction:column}
+.hist-header{padding:16px;border-bottom:1px solid #1a1a1a;display:flex;align-items:center;justify-content:space-between}
+.hist-header h2{font-size:17px;font-weight:700}
+#btnCloseHist{background:none;border:none;color:#888;font-size:24px;cursor:pointer;padding:0 4px}
+.hist-list{flex:1;overflow-y:auto;padding:12px 16px;display:flex;flex-direction:column;gap:6px}
+.hi{background:#111;border:1px solid #1e1e1e;border-radius:8px;padding:8px 12px;display:flex;align-items:center;gap:10px;font-size:13px}
+.hi-time{color:#444;min-width:52px;font-family:monospace}
+.hi-n{background:#166534;color:#22c55e;padding:1px 7px;border-radius:5px;font-weight:800;font-size:13px}
+.hi-desc{color:#888;flex:1}
+
+/* Focus ring animation */
+@keyframes focusPulse{0%,100%{opacity:.9}50%{opacity:.4}}
+</style>
+</head>
+<body>
+
+<video id="video" autoplay playsinline muted></video>
+<canvas id="overlay"></canvas>
+
+<!-- START -->
+<div id="startScreen">
+  <div class="s-icon">🐑</div>
+  <div class="s-title">ИИ Камера для скота</div>
+  <div class="s-sub">Считает овец, коз, коров одновременно. Зелёные рамки на каждом животном. Работает без задержки.</div>
+  <div id="aiBadge" class="s-ai ai-loading">⏳ Загрузка нейросети...</div>
+  <div class="load-wrap"><div class="load-bar" id="loadBar"></div></div>
+  <button id="btnStart" onclick="startCam()" disabled>Включить камеру</button>
+</div>
+
+<!-- TOP HUD -->
+<div id="topHud">
+  <div class="hud-row">
+    <div class="hud-live">LIVE</div>
+    <span id="hud-fps">-- FPS</span>
+    <span id="hud-ms">-- ms</span>
+  </div>
+</div>
+
+<!-- BIG COUNTER -->
+<div id="bigCount">
+  <div class="bc-num" id="bcNum">0</div>
+  <div class="bc-lbl">животных в кадре</div>
+</div>
+
+<!-- BOTTOM PANEL -->
+<div id="bottomPanel">
+  <div class="bp-inner">
+    <div id="animalChips"></div>
+    <div class="mini-row">
+      <div class="mini"><div class="mini-n blue" id="mTotal">0</div><div class="mini-lbl">Всего прошло</div></div>
+      <div class="mini"><div class="mini-n yellow" id="mMax">0</div><div class="mini-lbl">Макс. в кадре</div></div>
+      <div class="mini"><div class="mini-n" id="mConf">—</div><div class="mini-lbl">Точность</div></div>
+    </div>
+    <div class="btn-row">
+      <button class="btn btn-red" onclick="stopCam()">⏹ Стоп</button>
+      <button class="btn" onclick="snap()">📸 Снимок</button>
+      <button class="btn" onclick="resetAll()">🔄 Сброс</button>
+      <button class="btn" onclick="showHist()">📋 История</button>
+    </div>
+  </div>
+</div>
+
+<!-- HISTORY PANEL -->
+<div id="histPanel">
+  <div class="hist-header">
+    <h2>📋 История обнаружений</h2>
+    <button id="btnCloseHist" onclick="hideHist()">✕</button>
+  </div>
+  <div class="hist-list" id="histList">
+    <div style="color:#444;font-size:13px;text-align:center;padding:20px">Нет записей</div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.17.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+<script>
+// ─── НАСТРОЙКИ ───────────────────────────────────────────
+const ANIMALS  = ['sheep','cow','horse','goat','bird','dog','elephant','bear','zebra','giraffe','cat'];
+const RU       = {sheep:'Овца',cow:'Корова',horse:'Лошадь',goat:'Коза',bird:'Птица',dog:'Собака',elephant:'Слон',bear:'Медведь',zebra:'Зебра',giraffe:'Жираф',cat:'Кот'};
+
+// Все животные — зелёные рамки (как просил)
+const GREEN = '#22c55e';
+
+// Минимальный порог уверенности — снижен для лучшего обнаружения
+const MIN_SCORE = 0.30;
+
+// ─── СОСТОЯНИЕ ───────────────────────────────────────────
+let model = null, stream = null;
+let detecting = false, animId = null;
+let running = false;
+let total = 0, maxN = 0, prevN = 0, histLog = [];
+let fpsT = performance.now(), fpsC = 0;
+let lastPreds = [];
+
+const video   = document.getElementById('video');
+const overlay = document.getElementById('overlay');
+const ctx     = overlay.getContext('2d');
+
+// ─── ЗАГРУЗКА МОДЕЛИ ─────────────────────────────────────
+(async () => {
+  setBar(10);
+  try {
+    await tf.ready();
+    // Используем WebGL для максимальной скорости
+    await tf.setBackend('webgl');
+    setBar(40);
+    // lite_mobilenet_v2 — самая быстрая модель, минимум задержки
+    model = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
+    setBar(100);
+    setBadge('ready', '✅ Нейросеть готова');
+    document.getElementById('btnStart').disabled = false;
+    document.getElementById('btnStart').textContent = '📷 Включить камеру';
+  } catch(e) {
+    // Если lite не работает — пробуем обычную
+    try {
+      model = await cocoSsd.load({ base: 'mobilenet_v2' });
+      setBar(100);
+      setBadge('ready', '✅ Готова');
+      document.getElementById('btnStart').disabled = false;
+      document.getElementById('btnStart').textContent = '📷 Включить камеру';
+    } catch(e2) {
+      setBadge('error', '❌ Ошибка загрузки');
+      document.getElementById('btnStart').textContent = '❌ Перезагрузи страницу';
+    }
+  }
+})();
+
+function setBar(p) { document.getElementById('loadBar').style.width = p + '%'; }
+function setBadge(t, txt) {
+  const b = document.getElementById('aiBadge');
+  b.className = 's-ai ai-' + t;
+  b.textContent = txt;
+}
+
+// ─── КАМЕРА ──────────────────────────────────────────────
+async function startCam() {
+  if (!model) return;
+
+  // Максимальное разрешение задней камеры для точности
+  const constraints = {
+    video: {
+      facingMode: { ideal: 'environment' },
+      width:  { ideal: 1920, min: 640 },
+      height: { ideal: 1080, min: 480 },
+      frameRate: { ideal: 30, min: 15 }
+    }
+  };
+
+  try {
+    stream = await navigator.mediaDevices.getUserMedia(constraints);
+  } catch(e) {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    } catch(e2) {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      } catch(e3) {
+        handleErr(e3); return;
+      }
+    }
+  }
+
+  video.srcObject = stream;
+  await new Promise(r => { video.onloadedmetadata = r; });
+  await video.play();
+
+  // Подгоняем canvas под размер видео
+  function resizeCanvas() {
+    overlay.width  = window.innerWidth;
+    overlay.height = window.innerHeight;
+  }
+  resizeCanvas();
+  window.addEventListener('resize', resizeCanvas);
+
+  document.getElementById('startScreen').style.display = 'none';
+  document.getElementById('topHud').style.display = 'block';
+  document.getElementById('bigCount').style.display = 'block';
+  document.getElementById('bottomPanel').style.display = 'block';
+
+  detecting = true;
+  running   = true;
+
+  // Прогреваем модель
+  try { await model.detect(video, 1, 0.9); } catch(e) {}
+
+  detectLoop();
+}
+
+function stopCam() {
+  detecting = false; running = false;
+  if (animId) cancelAnimationFrame(animId);
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  video.srcObject = null;
+  ctx.clearRect(0, 0, overlay.width, overlay.height);
+  document.getElementById('startScreen').style.display = 'flex';
+  document.getElementById('topHud').style.display = 'none';
+  document.getElementById('bigCount').style.display = 'none';
+  document.getElementById('bottomPanel').style.display = 'none';
+  document.getElementById('bcNum').textContent = '0';
+}
+
+// ─── ОСНОВНОЙ ЦИКЛ ДЕТЕКЦИИ ──────────────────────────────
+// Параллельный подход: не ждём завершения — запускаем следующий кадр
+// сразу, а результаты рисуем по мере готовности
+let detectInProgress = false;
+
+async function detectLoop() {
+  if (!running) return;
+
+  if (!detectInProgress) {
+    detectInProgress = true;
+    const t0 = performance.now();
+    try {
+      // maxNumBoxes=40 — ловим до 40 животных, порог 0.30
+      const preds = await model.detect(video, 40, MIN_SCORE);
+      lastPreds = preds.filter(p => ANIMALS.includes(p.class));
+      const dt = Math.round(performance.now() - t0);
+      document.getElementById('hud-ms').textContent = dt + 'ms';
+      updateStats(lastPreds);
+    } catch(e) {}
+    detectInProgress = false;
+  }
+
+  // Рисуем рамки на каждом кадре анимации — нет задержки отображения
+  drawFrame();
+
+  fpsC++;
+  const now = performance.now();
+  if (now - fpsT >= 1000) {
+    document.getElementById('hud-fps').textContent =
+      Math.round(fpsC * 1000 / (now - fpsT)) + ' FPS';
+    fpsC = 0; fpsT = now;
+  }
+
+  animId = requestAnimationFrame(detectLoop);
+}
+
+// ─── ОТРИСОВКА ───────────────────────────────────────────
+function drawFrame() {
+  const W = overlay.width, H = overlay.height;
+  ctx.clearRect(0, 0, W, H);
+
+  if (!lastPreds.length) return;
+
+  // Масштаб: координаты модели → реальный экран
+  const vR = video.videoWidth / video.videoHeight;
+  const sR = W / H;
+  let scX, scY, offX = 0, offY = 0;
+
+  if (vR > sR) {
+    // Видео шире экрана — обрезается по бокам (object-fit:cover)
+    scY = H / video.videoHeight;
+    scX = scY;
+    offX = (W - video.videoWidth * scX) / 2;
+  } else {
+    scX = W / video.videoWidth;
+    scY = scX;
+    offY = (H - video.videoHeight * scY) / 2;
+  }
+
+  lastPreds.forEach((it, i) => {
+    const [bx, by, bw, bh] = it.bbox;
+    const x = bx * scX + offX;
+    const y = by * scY + offY;
+    const w = bw * scX;
+    const h = bh * scY;
+    const pct = Math.round(it.score * 100);
+    const lbl = RU[it.class] || it.class;
+
+    // Заливка
+    ctx.fillStyle = 'rgba(34,197,94,0.10)';
+    ctx.fillRect(x, y, w, h);
+
+    // Основная рамка — жирная зелёная
+    ctx.strokeStyle = GREEN;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x, y, w, h);
+
+    // Угловые маркеры — яркие
+    const cl = Math.min(22, w * 0.25, h * 0.25);
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = '#fff';
+    // TL
+    ctx.beginPath(); ctx.moveTo(x + cl, y); ctx.lineTo(x, y); ctx.lineTo(x, y + cl); ctx.stroke();
+    // TR
+    ctx.beginPath(); ctx.moveTo(x + w - cl, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + cl); ctx.stroke();
+    // BL
+    ctx.beginPath(); ctx.moveTo(x, y + h - cl); ctx.lineTo(x, y + h); ctx.lineTo(x + cl, y + h); ctx.stroke();
+    // BR
+    ctx.beginPath(); ctx.moveTo(x + w - cl, y + h); ctx.lineTo(x + w, y + h); ctx.lineTo(x + w, y + h - cl); ctx.stroke();
+
+    // Угловые маркеры — зелёные поверх
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = GREEN;
+    ctx.beginPath(); ctx.moveTo(x + cl, y); ctx.lineTo(x, y); ctx.lineTo(x, y + cl); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x + w - cl, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + cl); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x, y + h - cl); ctx.lineTo(x, y + h); ctx.lineTo(x + cl, y + h); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x + w - cl, y + h); ctx.lineTo(x + w, y + h); ctx.lineTo(x + w, y + h - cl); ctx.stroke();
+
+    // Лейбл
+    const tag = `${i + 1} · ${lbl} ${pct}%`;
+    const fs = Math.max(12, Math.min(16, w / 7));
+    ctx.font = `bold ${fs}px monospace`;
+    const tw = ctx.measureText(tag).width + 12;
+    const ty = y > fs + 10 ? y - fs - 6 : y + h + 4;
+    ctx.fillStyle = GREEN;
+    rr(ctx, x, ty, tw, fs + 8, 5); ctx.fill();
+    ctx.fillStyle = '#000';
+    ctx.fillText(tag, x + 6, ty + fs + 1);
+
+    // Точка центра — для мелких животных
+    ctx.fillStyle = GREEN;
+    ctx.beginPath();
+    ctx.arc(x + w / 2, y + h / 2, 3, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  // Итого поверх — если много животных
+  if (lastPreds.length >= 2) {
+    const tag = `ИТОГО: ${lastPreds.length}`;
+    ctx.font = 'bold 18px monospace';
+    const tw = ctx.measureText(tag).width + 16;
+    ctx.fillStyle = 'rgba(0,0,0,0.75)';
+    rr(ctx, W - tw - 10, 10, tw, 32, 6); ctx.fill();
+    ctx.fillStyle = GREEN;
+    ctx.fillText(tag, W - tw + 2, 32);
+  }
+}
+
+function rr(c, x, y, w, h, r) {
+  c.beginPath();
+  c.moveTo(x+r,y); c.lineTo(x+w-r,y); c.quadraticCurveTo(x+w,y,x+w,y+r);
+  c.lineTo(x+w,y+h-r); c.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+  c.lineTo(x+r,y+h); c.quadraticCurveTo(x,y+h,x,y+h-r);
+  c.lineTo(x,y+r); c.quadraticCurveTo(x,y,x+r,y);
+  c.closePath();
+}
+
+// ─── СТАТИСТИКА ──────────────────────────────────────────
+function updateStats(live) {
+  const n = live.length;
+
+  // Большой счётчик
+  const bcEl = document.getElementById('bcNum');
+  bcEl.textContent = n;
+  bcEl.style.color = n > 0 ? '#22c55e' : '#444';
+
+  // Макс
+  if (n > maxN) { maxN = n; document.getElementById('mMax').textContent = maxN; }
+
+  // Всего прошло
+  if (n > prevN) {
+    total += (n - prevN);
+    addLog(live);
+  }
+  prevN = n;
+
+  document.getElementById('mTotal').textContent = total;
+
+  // Точность
+  document.getElementById('mConf').textContent =
+    n > 0 ? Math.round(live.reduce((s, p) => s + p.score, 0) / n * 100) + '%' : '—';
+
+  // Чипы по видам
+  const chips = document.getElementById('animalChips');
+  if (!n) { chips.innerHTML = '<span style="font-size:12px;color:#444">Наведи камеру на животных</span>'; return; }
+  const gr = {};
+  live.forEach(p => { gr[p.class] = (gr[p.class] || 0) + 1; });
+  chips.innerHTML = Object.entries(gr).map(([k, v]) =>
+    `<div class="chip"><span>${RU[k] || k}</span><span class="chip-n">${v}</span></div>`
+  ).join('');
+}
+
+function addLog(items) {
+  const now = new Date();
+  const t = [now.getHours(), now.getMinutes(), now.getSeconds()]
+    .map(v => String(v).padStart(2, '0')).join(':');
+  const gr = {};
+  items.forEach(p => { gr[p.class] = (gr[p.class] || 0) + 1; });
+  const desc = Object.entries(gr).map(([k, v]) => `${RU[k]||k} ×${v}`).join(', ');
+  histLog.unshift({ t, n: items.length, desc });
+  if (histLog.length > 100) histLog.pop();
+}
+
+// ─── ИСТОРИЯ ─────────────────────────────────────────────
+function showHist() {
+  document.getElementById('histPanel').style.display = 'flex';
+  document.getElementById('histList').innerHTML = histLog.length
+    ? histLog.map(h =>
+        `<div class="hi"><span class="hi-time">${h.t}</span><span class="hi-n">+${h.n}</span><span class="hi-desc">${h.desc}</span></div>`
+      ).join('')
+    : '<div style="color:#444;font-size:13px;text-align:center;padding:20px">Нет записей</div>';
+}
+function hideHist() { document.getElementById('histPanel').style.display = 'none'; }
+
+// ─── СНИМОК ──────────────────────────────────────────────
+function snap() {
+  if (!stream) return;
+  const c = document.createElement('canvas');
+  c.width = video.videoWidth; c.height = video.videoHeight;
+  const sc = c.getContext('2d');
+  sc.drawImage(video, 0, 0);
+
+  // Рисуем рамки в масштабе видео
+  const scX = video.videoWidth / overlay.width;
+  const scY = video.videoHeight / overlay.height;
+  lastPreds.forEach((it, i) => {
+    const [x, y, w, h] = it.bbox;
+    sc.strokeStyle = GREEN; sc.lineWidth = 3;
+    sc.strokeRect(x, y, w, h);
+    sc.font = 'bold 14px monospace';
+    const lbl = `${i+1} ${RU[it.class]||it.class} ${Math.round(it.score*100)}%`;
+    const tw = sc.measureText(lbl).width + 10;
+    sc.fillStyle = GREEN;
+    sc.fillRect(x, y > 20 ? y - 20 : y, tw, 20);
+    sc.fillStyle = '#000';
+    sc.fillText(lbl, x + 5, y > 20 ? y - 5 : y + 15);
+  });
+
+  const a = document.createElement('a');
+  a.href = c.toDataURL('image/jpeg', 0.95);
+  a.download = 'skot_' + Date.now() + '.jpg';
+  a.click();
+}
+
+// ─── СБРОС ───────────────────────────────────────────────
+function resetAll() {
+  total = maxN = prevN = 0; histLog = [];
+  document.getElementById('mTotal').textContent = '0';
+  document.getElementById('mMax').textContent = '0';
+  document.getElementById('mConf').textContent = '—';
+  document.getElementById('bcNum').textContent = '0';
+}
+
+// ─── ОШИБКИ ──────────────────────────────────────────────
+function handleErr(e) {
+  let m = 'Не удалось открыть камеру.';
+  if (e.name === 'NotAllowedError')
+    m = '❌ Нет доступа к камере!\n\nChrome: нажми на замок 🔒 в адресной строке → Камера → Разрешить → перезагрузи страницу.';
+  else if (e.name === 'NotFoundError')
+    m = '❌ Камера не найдена.';
+  else if (e.name === 'NotReadableError')
+    m = '❌ Камера занята другим приложением.';
+  document.getElementById('btnStart').textContent = m;
+}
+</script>
+</body>
+</html>
